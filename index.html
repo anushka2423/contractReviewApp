@@ -10,62 +10,131 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>
-      </span>
-      <h1>Contract Review</h1>
-    </div>
-    <span id="topbar-file" class="topbar-file" hidden></span>
-    <button id="history-btn" class="btn btn-outline" type="button" aria-haspopup="dialog">Chat history</button>
-    <button id="feedback-btn" class="btn btn-outline" type="button" aria-haspopup="dialog">Feedback</button>
-    <button id="upload-btn" class="btn btn-primary" type="button">Upload contract</button>
-    <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
-  </header>
+  <div class="app">
+    <!-- Zone A: navigation rail (top bar on small screens) -->
+    <nav class="rail" aria-label="Workspace">
+      <div class="rail-brand">
+        <span class="logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>
+        </span>
+        <span class="rail-wordmark">Contract Review</span>
+      </div>
+      <div class="rail-actions">
+        <button id="history-btn" class="rail-btn" type="button" aria-haspopup="dialog" aria-label="Chat history" title="Chat history">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+          <span class="rail-label">History</span>
+        </button>
+        <button id="feedback-btn" class="rail-btn" type="button" aria-haspopup="dialog" aria-label="Feedback" title="Feedback">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+          <span class="rail-label">Feedback</span>
+        </button>
+      </div>
+    </nav>
 
-  <main class="layout">
-    <!-- Contract -->
-    <section class="panel" aria-labelledby="contract-title">
-      <div class="panel-header">
-        <h2 id="contract-title">Contract</h2>
-        <span id="file-meta" class="panel-meta" hidden></span>
-        <button id="clear-btn" class="btn btn-ghost" type="button" hidden>Remove</button>
+    <main class="workspace" id="workspace" data-view="document">
+      <div class="view-switch" role="group" aria-label="Switch view">
+        <button id="view-doc" class="view-tab" type="button" aria-pressed="true">Document</button>
+        <button id="view-chat" class="view-tab" type="button" aria-pressed="false">Assistant</button>
       </div>
 
-      <div class="panel-body contract-body">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a PDF contract">
-          <span class="dz-icon" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/></svg>
+      <!-- Zone B: document workspace -->
+      <section class="pane pane-doc" aria-label="Contract document">
+        <header class="doc-header">
+          <span class="file-tile" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
           </span>
-          <p class="dz-title">Drop your contract here</p>
-          <p class="dz-sub">PDF files only &middot; or <span class="browse">browse files</span></p>
+          <div class="doc-id">
+            <h1 id="topbar-file" class="doc-title">No contract loaded</h1>
+            <p id="file-meta" class="doc-meta" hidden></p>
+          </div>
+          <span id="doc-status" class="badge badge--neutral" hidden></span>
+          <div class="doc-actions">
+            <a id="open-tab" class="btn btn-secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in new tab</a>
+            <button id="clear-btn" class="btn btn-secondary btn-danger-text" type="button" hidden>Remove</button>
+            <button id="upload-btn" class="btn btn-primary" type="button">Upload contract</button>
+            <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+          </div>
+        </header>
+
+        <div class="canvas">
+          <div id="front-door" class="front-door">
+            <div class="intro">
+              <h2>Ask questions about a contract and see where the answer comes from</h2>
+              <p>Upload a PDF, wait for it to be indexed, then ask in plain language. Answers cite the contract.</p>
+            </div>
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a PDF contract">
+              <span class="dz-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/></svg>
+              </span>
+              <p class="dz-title">Upload a contract</p>
+              <p class="dz-sub">Drag a PDF here or <span class="browse">browse files</span></p>
+              <p class="dz-note">PDF files only</p>
+            </div>
+            <ol class="steps">
+              <li><span>1</span>Upload a PDF contract</li>
+              <li><span>2</span>Wait while it is indexed</li>
+              <li><span>3</span>Ask your questions</li>
+            </ol>
+          </div>
+
+          <p id="upload-error" class="banner banner--danger" role="alert" hidden></p>
+
+          <iframe id="pdf-frame" class="pdf-frame" title="Contract PDF preview" hidden></iframe>
+        </div>
+      </section>
+
+      <!-- Zone C: assistant -->
+      <section class="pane pane-chat" aria-labelledby="chat-title">
+        <header class="chat-header">
+          <span class="avatar" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg>
+          </span>
+          <div class="chat-id">
+            <h2 id="chat-title">Assistant</h2>
+            <p>Ask about this contract</p>
+          </div>
+          <span id="chat-status" class="badge badge--neutral" role="status">Upload a contract first</span>
+        </header>
+
+        <div class="chat-tools">
+          <button id="download-btn" class="btn btn-secondary" type="button" aria-haspopup="dialog">Download Responses</button>
         </div>
 
-        <p id="upload-error" class="error" role="alert" hidden></p>
+        <div id="messages" class="messages" role="log" aria-live="polite">
+          <div id="chat-empty" class="chat-empty">
+            <p class="chat-empty-title">Start with a contract</p>
+            <p>Upload a PDF on the left. When it is indexed, ask a question here and the answer will cite the relevant clauses.</p>
+          </div>
+        </div>
 
-        <iframe id="pdf-frame" class="pdf-frame" title="Contract PDF preview" hidden></iframe>
-      </div>
-    </section>
-
-    <!-- Chat -->
-    <section class="panel" aria-labelledby="chat-title">
-      <div class="panel-header">
-        <h2 id="chat-title">Chat</h2>
-        <span class="status"><span class="dot" aria-hidden="true"></span>Ready</span>
-      </div>
-
-      <div id="messages" class="panel-body messages" aria-live="polite">
-        <div class="msg bot">Upload a contract, then ask me questions about it.</div>
-      </div>
-
-      <form id="chat-form" class="chat-form" autocomplete="off">
-        <label for="chat-input" class="sr-only">Ask a question about the contract</label>
-        <input id="chat-input" type="text" placeholder="Ask a question about the contract…">
-        <button id="send-btn" class="btn btn-primary" type="submit" disabled>Send</button>
-      </form>
-    </section>
-  </main>
+        <form id="chat-form" class="composer-wrap" autocomplete="off">
+          <div id="suggestions" class="suggestions" aria-label="Suggested questions" hidden>
+            <button type="button" class="chip">What is the term of this contract?</button>
+            <button type="button" class="chip">How can either party terminate it?</button>
+            <button type="button" class="chip">What are the payment terms?</button>
+            <button type="button" class="chip">Which law governs the contract?</button>
+          </div>
+          <div class="agent-row">
+            <label for="agent-select" class="agent-label">Answer with</label>
+            <select id="agent-select" class="fb-input agent-select">
+              <option value="n8n" selected>n8n Agent</option>
+              <option value="foundry">Foundry Agent</option>
+            </select>
+          </div>
+          <p id="foundry-note" class="agent-note" hidden>The Foundry agent reads the text of the uploaded PDF and answers without contract context if none is loaded.</p>
+          <div class="composer">
+            <label for="chat-input" class="sr-only">Ask a question about the contract</label>
+            <textarea id="chat-input" rows="1" placeholder="Ask a question about the contract…"></textarea>
+            <button id="send-btn" class="btn btn-primary send" type="submit" disabled aria-label="Send">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
+              <span class="send-label">Send</span>
+            </button>
+          </div>
+          <p class="composer-hint">Enter to send · Shift+Enter for a new line · AI-generated; verify against the contract.</p>
+        </form>
+      </section>
+    </main>
+  </div>
 
   <!-- Feedback modal -->
   <dialog id="feedback-dialog" class="modal" aria-labelledby="feedback-title">
@@ -165,10 +234,40 @@
     </div>
   </dialog>
 
+  <!-- Download responses modal -->
+  <dialog id="download-dialog" class="modal" aria-labelledby="download-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="download-title">Download Responses</h2>
+        <button id="download-close" class="icon-btn" type="button" aria-label="Close download dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p id="download-loading" class="dl-text" role="status">Checking saved responses…</p>
+      <div id="download-message" class="hist-state" role="alert" hidden>
+        <p id="download-message-text" class="hist-state-title"></p>
+        <button id="download-retry" class="btn btn-primary" type="button" hidden>Try again</button>
+      </div>
+      <div id="download-choices" hidden>
+        <p id="download-count" class="dl-text"></p>
+        <p class="dl-text">How many of the most recent responses do you want to download?</p>
+        <div class="dl-options">
+          <button class="btn btn-secondary" type="button" data-n="5">Last 5</button>
+          <button class="btn btn-secondary" type="button" data-n="10">Last 10</button>
+          <button class="btn btn-secondary" type="button" data-n="20">Last 20</button>
+          <button class="btn btn-secondary" type="button" data-n="all">All</button>
+        </div>
+        <p id="download-error" class="fb-error" role="alert" hidden></p>
+      </div>
+    </div>
+  </dialog>
+
   <script src="config.js"></script>
+  <script src="foundry-config.js?v=1"></script>
   <script src="supabase.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
   <script src="feedback.js"></script>
-  <script src="history.js"></script>
+  <script src="history.js?v=2"></script>
+  <script src="download.js"></script>
 </body>
 </html>

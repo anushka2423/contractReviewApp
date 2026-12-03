@@ -44,5 +44,19 @@
     });
   }
 
-  window.AppSupabase = { insert: insert, select: select };
+  // Number of rows in a table (reads the Content-Range header; no rows are downloaded).
+  function count(table) {
+    return fetch(SUPABASE_URL + "/rest/v1/" + encodeURIComponent(table) + "?select=id", {
+      method: "HEAD",
+      headers: { "apikey": SUPABASE_PUBLISHABLE_KEY, "Prefer": "count=exact" }
+    }).then(function (res) {
+      if (!res.ok) throw new Error("Supabase count of " + table + " failed (" + res.status + ")");
+      var total = (res.headers.get("Content-Range") || "").split("/")[1];
+      var n = parseInt(total, 10);
+      if (isNaN(n)) throw new Error("Supabase did not return a row count");
+      return n;
+    });
+  }
+
+  window.AppSupabase = { insert: insert, select: select, count: count };
 })();

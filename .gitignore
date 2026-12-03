@@ -2,3 +2,4 @@
 .env.*
 config.js
 .DS_Store
+foundry-config.js
