@@ -38,9 +38,8 @@
     var map = {}, out = [];
     rows.forEach(function (r) {
       var g = map[r.contract_name];
-      if (!g) { g = map[r.contract_name] = { name: r.contract_name, count: 0, last: r.created_at, agents: {} }; out.push(g); }
+      if (!g) { g = map[r.contract_name] = { name: r.contract_name, count: 0, last: r.created_at }; out.push(g); }
       g.count++;
-      g.agents[r.agent || "n8n"] = true;
       if (r.created_at > g.last) g.last = r.created_at;
     });
     out.sort(function (a, b) { return a.last < b.last ? 1 : a.last > b.last ? -1 : 0; });
@@ -52,7 +51,7 @@
     view = "list";
     show("loading");
     window.AppSupabase.select("chat_messages", {
-      select: "contract_name,created_at,agent",
+      select: "contract_name,created_at",
       order: "created_at.desc",
       limit: 1000
     }).then(function (rows) {
@@ -70,9 +69,7 @@
         n.textContent = g.name;
         var m = document.createElement("span");
         m.className = "hist-meta";
-        m.textContent = g.count + (g.count === 1 ? " question" : " questions") + " · " +
-          Object.keys(g.agents).sort().map(function (a) { return a === "foundry" ? "Foundry Agent" : "n8n Agent"; }).join(", ") +
-          " · " + when(g.last);
+        m.textContent = g.count + (g.count === 1 ? " question" : " questions") + " · " + when(g.last);
         b.appendChild(n); b.appendChild(m);
         b.addEventListener("click", function () { loadThread(g.name); });
         li.appendChild(b);

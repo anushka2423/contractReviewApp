@@ -114,14 +114,6 @@
             <button type="button" class="chip">What are the payment terms?</button>
             <button type="button" class="chip">Which law governs the contract?</button>
           </div>
-          <div class="agent-row">
-            <label for="agent-select" class="agent-label">Answer with</label>
-            <select id="agent-select" class="fb-input agent-select">
-              <option value="n8n" selected>n8n Agent</option>
-              <option value="foundry">Foundry Agent</option>
-            </select>
-          </div>
-          <p id="foundry-note" class="agent-note" hidden>The Foundry agent reads the text of the uploaded PDF and answers without contract context if none is loaded.</p>
           <div class="composer">
             <label for="chat-input" class="sr-only">Ask a question about the contract</label>
             <textarea id="chat-input" rows="1" placeholder="Ask a question about the contract…"></textarea>
@@ -263,11 +255,10 @@
   </dialog>
 
   <script src="config.js"></script>
-  <script src="foundry-config.js?v=1"></script>
   <script src="supabase.js"></script>
-  <script src="app.js?v=2"></script>
+  <script src="app.js"></script>
   <script src="feedback.js"></script>
-  <script src="history.js?v=2"></script>
+  <script src="history.js"></script>
   <script src="download.js"></script>
 </body>
 </html>

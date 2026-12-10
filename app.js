@@ -24,27 +24,17 @@
   var chatEmpty = $("chat-empty");
   var suggestions = $("suggestions");
   var workspace = $("workspace");
-  var agentSelect = $("agent-select");
-  var foundryNote = $("foundry-note");
-
-  // Foundry Agent = the model deployment on the Azure OpenAI endpoint, called straight from the browser.
-  var FCFG = window.FOUNDRY_CONFIG || {};
-  var foundryConfigured = !!(FCFG.AZURE_API_KEY && FCFG.AZURE_OPENAI_ENDPOINT && FCFG.AZURE_MODEL);
-  var AGENT_LABELS = { n8n: "n8n Agent", foundry: "Foundry Agent" };
-  var PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 
   var currentUrl = null;
   var currentFile = null;
   var currentContract = "Untitled contract"; // name used to save/load chat history
   var busy = false;
-  var agent = "n8n";        // which agent answers: "n8n" or "foundry"
-  var n8nState = "idle";    // n8n indexing of the current file: idle | indexing | ready | failed
+  var ready = false;        // true once the current contract is indexed
   var ingestToken = 0;      // identifies the latest upload, so stale results are ignored
-  var priorFor = -1;        // upload token whose earlier conversation was already shown
-  var suggestionsOff = false;
-  var pdfTextCache = null;  // { file, promise } so each PDF is extracted once
-  var pdfJsPromise = null;
   var placeholderText = input.placeholder;
+
+  input.disabled = true;
+  input.placeholder = "Upload a contract to start chatting…";
 
   /* ---------- Contract upload & preview ---------- */
 
@@ -76,10 +66,6 @@
     currentUrl = URL.createObjectURL(file);
     currentFile = file;
     currentContract = contractName(file.name);
-    ingestToken++;            // invalidates any earlier upload's async work
-    n8nState = "idle";
-    pdfTextCache = null;
-    suggestionsOff = false;
 
     frame.src = currentUrl;
     frame.hidden = false;
@@ -95,31 +81,19 @@
     clearBtn.hidden = false;
     uploadBtn.textContent = "Replace contract";
 
-    if (agent === "n8n") {
-      ingest(file);
-    } else {
-      // Foundry reads the PDF text itself: no n8n ingest. Just load and preview.
-      chatEmpty.hidden = true;
-      addMessage("Loaded “" + file.name + "”. The Foundry agent will read its text when you ask.", "bot");
-      maybeLoadPrior();
-    }
-    syncUI();
+    ingest(file);
+    refreshStatus();
   }
 
-  function maybeLoadPrior() {
-    if (!currentFile || priorFor === ingestToken) return;
-    priorFor = ingestToken;
-    loadPrior(ingestToken, currentContract);
-  }
-
-  // Send the PDF once to the ingestion webhook; n8n chat stays disabled until it succeeds.
-  // A failure here only affects n8n: the PDF stays loaded for the Foundry agent.
+  // Send the PDF once to the ingestion webhook; chat stays disabled until it succeeds.
   function ingest(file) {
-    var token = ingestToken;
-    n8nState = "indexing";
+    var token = ++ingestToken;
+    ready = false;
+    input.disabled = true;
+    input.placeholder = "Indexing contract…";
+    updateSendState();
     chatEmpty.hidden = true;
     var status = addMessage("Indexing contract…", "bot");
-    syncUI();
 
     var body = new FormData();
     body.append("data", file, file.name);
@@ -130,26 +104,30 @@
       })
       .then(function () {
         if (token !== ingestToken) return;
-        n8nState = "ready";
+        ready = true;
         status.textContent = "Loaded “" + file.name + "”. What would you like to know?";
-        syncUI();
-        if (agent === "n8n") input.focus();
-        maybeLoadPrior();
+        input.disabled = false;
+        input.placeholder = placeholderText;
+        updateSendState();
+        input.focus();
+        suggestions.hidden = false;
+        loadPrior(token, currentContract);
       })
       .catch(function (err) {
         if (token !== ingestToken) return;
-        n8nState = "failed";
         status.className = "msg bot error";
-        status.textContent = "Sorry, I couldn’t index that contract for the n8n agent. " + (err.message || "") +
-          " The PDF is still loaded; switch agents or upload it again.";
-        syncUI();
+        status.textContent = "Sorry, I couldn’t index that contract. " + (err.message || "") +
+          " Please upload it again.";
+        clearFile(true);
       });
   }
 
   function clearFile(keepToken) {
     if (keepToken !== true) ingestToken++; // cancel any in-flight indexing
-    n8nState = "idle";
-    pdfTextCache = null;
+    ready = false;
+    input.disabled = true;
+    input.placeholder = "Upload a contract to start chatting…";
+    updateSendState();
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = null;
     currentFile = null;
@@ -160,13 +138,14 @@
     frontDoor.hidden = false;
     openTab.hidden = true;
     openTab.removeAttribute("href");
+    suggestions.hidden = true;
     fileInput.value = "";
     topbarFile.textContent = "No contract loaded";
     topbarFile.removeAttribute("title");
     fileMeta.hidden = true;
     clearBtn.hidden = true;
     uploadBtn.textContent = "Upload contract";
-    syncUI();
+    refreshStatus();
   }
 
   function pickFile() { fileInput.click(); }
@@ -252,11 +231,7 @@
 
     var head = document.createElement("div");
     head.className = "answer-head";
-    head.appendChild(document.createTextNode("Assistant "));
-    var tag = document.createElement("span");
-    tag.className = "agent-tag";
-    tag.textContent = AGENT_LABELS[data.agent] || AGENT_LABELS.n8n;
-    head.appendChild(tag);
+    head.textContent = "Assistant";
     el.appendChild(head);
 
     var main = document.createElement("div");
@@ -307,8 +282,6 @@
       el.appendChild(det);
     }
 
-    if (data.trace) el.appendChild(traceBox(data.trace));
-
     container.appendChild(el);
     container.scrollTop = container.scrollHeight;
   }
@@ -322,15 +295,14 @@
     addAnswer({
       response: row.response,
       citation: Array.isArray(row.citation) ? row.citation : [],
-      reasoning: row.reasoning || "",
-      agent: row.agent || "n8n"
+      reasoning: row.reasoning || ""
     }, container);
   }
 
   // Fetch a contract's saved rows, oldest first (latest 200 kept).
   function fetchConversation(name) {
     return window.AppSupabase.select("chat_messages", {
-      select: "question,response,citation,reasoning,created_at,agent",
+      select: "question,response,citation,reasoning,created_at",
       contract_name: "eq." + name,
       order: "created_at.desc",
       limit: 200
@@ -388,12 +360,11 @@
 
   // Save a finished question/answer to Supabase. Fire-and-forget: it never delays
   // or breaks the chat, and a failure is only logged (the user sees nothing).
-  function saveChat(question, data, contract, which) {
+  function saveChat(question, data, contract) {
     try {
       if (!window.AppSupabase) return;
       window.AppSupabase.insert("chat_messages", {
         contract_name: contract,
-        agent: which,
         question: question,
         response: data.response,
         citation: data.citation.length ? data.citation : null,
@@ -412,33 +383,14 @@
     el.textContent = text;
   }
 
-  // Foundry chat works whenever it is configured (with or without a PDF);
-  // n8n chat needs the current PDF to be indexed first.
-  function chatEnabled() {
-    if (agent === "foundry") return foundryConfigured;
-    return !!currentFile && n8nState === "ready";
-  }
-
   function refreshStatus() {
-    if (agent === "foundry") {
-      if (currentFile) { docStatus.hidden = false; setBadge(docStatus, "success", "PDF loaded"); }
-      else docStatus.hidden = true;
-      if (!foundryConfigured) setBadge(chatStatus, "danger", "Foundry not configured");
-      else if (busy) setBadge(chatStatus, "info", "Thinking…");
-      else setBadge(chatStatus, "success", currentFile ? "Ready" : "Ready · no PDF");
-      return;
-    }
     if (!currentFile) {
       docStatus.hidden = true;
       setBadge(chatStatus, "neutral", "Upload a contract first");
-    } else if (n8nState === "indexing" || n8nState === "idle") {
+    } else if (!ready) {
       docStatus.hidden = false;
       setBadge(docStatus, "info", "Indexing…");
       setBadge(chatStatus, "info", "Indexing…");
-    } else if (n8nState === "failed") {
-      docStatus.hidden = false;
-      setBadge(docStatus, "danger", "Not indexed");
-      setBadge(chatStatus, "danger", "Indexing failed");
     } else {
       docStatus.hidden = false;
       setBadge(docStatus, "success", "Indexed");
@@ -447,28 +399,13 @@
     }
   }
 
-  // One place that reconciles input, placeholder, note, suggestions and badges with the state.
-  function syncUI() {
-    var on = chatEnabled();
-    input.disabled = !on;
-    if (on) input.placeholder = placeholderText;
-    else if (agent === "foundry") input.placeholder = "Foundry isn’t configured (see foundry-config.js)";
-    else if (!currentFile) input.placeholder = "Upload a contract to start chatting…";
-    else if (n8nState === "failed") input.placeholder = "Indexing failed. Switch agents or upload again…";
-    else input.placeholder = "Indexing contract…";
-    foundryNote.hidden = agent !== "foundry";
-    agentSelect.disabled = busy;
-    suggestions.hidden = !on || suggestionsOff;
-    updateSendState();
-  }
-
   function autosize() {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 144) + "px";
   }
 
   function updateSendState() {
-    sendBtn.disabled = busy || !chatEnabled() || !input.value.trim();
+    sendBtn.disabled = busy || !ready || !input.value.trim();
     refreshStatus();
   }
 
@@ -483,240 +420,44 @@
   // Suggested questions go through the normal send path.
   suggestions.addEventListener("click", function (e) {
     var chip = e.target.closest(".chip");
-    if (!chip || !chatEnabled() || busy) return;
+    if (!chip || !ready || busy) return;
     input.value = chip.textContent;
     updateSendState();
     form.requestSubmit();
   });
 
-  agentSelect.addEventListener("change", function () {
-    agent = agentSelect.value === "foundry" ? "foundry" : "n8n";
-    // Switching to n8n with a PDF that isn't indexed yet: run the existing ingest now.
-    if (agent === "n8n" && currentFile && (n8nState === "idle" || n8nState === "failed")) ingest(currentFile);
-    else syncUI();
-    if (agent === "foundry") maybeLoadPrior();
-  });
-
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var text = input.value.trim();
-    if (!text || busy || !chatEnabled()) return;
+    if (!text || busy || !ready) return;
 
-    suggestionsOff = true;
-    chatEmpty.hidden = true;
+    suggestions.hidden = true;
     addMessage(text, "user");
     input.value = "";
     autosize();
-    runAsk(text, agent, currentContract, currentFile);
-  });
-
-  // Ask one agent, show the answer (and save it), or show that agent's error.
-  function runAsk(text, which, contract, file) {
     busy = true;
-    syncUI();
+    updateSendState();
     var typing = addTyping();
-    var p = which === "foundry" ? askFoundry(text, file) : askWebhook(text);
+    var asked = currentContract;
 
-    p.then(function (data) {
-        data.agent = which;
-        addAnswer(data);                       // show the reply first
-        saveChat(text, data, contract, which); // then save it, in the background
+    askWebhook(text)
+      .then(function (data) {
+        addAnswer(data);          // show the reply first
+        saveChat(text, data, asked);  // then save it, in the background
       })
       .catch(function (err) {
-        if (which === "foundry") {
-          addFoundryError(err, text, contract, file);
-        } else {
-          addMessage("Sorry, I couldn’t get an answer. " + (err.message || "") +
-            " Your question is back in the box. Please try again.", "bot error");
-          input.value = text; // restore the draft so nothing is lost
-          autosize();
-        }
+        addMessage("Sorry, I couldn’t get an answer. " + (err.message || "") +
+          " Your question is back in the box. Please try again.", "bot error");
+        input.value = text; // restore the draft so nothing is lost
+        autosize();
       })
       .then(function () {
         typing.remove();
         busy = false;
-        syncUI();
+        updateSendState();
         input.focus();
       });
-  }
-
-  /* ---------- Foundry agent (Azure OpenAI Responses API, called from the browser) ---------- */
-
-  var FOUNDRY_INSTRUCTIONS =
-    "You are a contract review assistant. The user's message may begin with CONTRACT TEXT, " +
-    "extracted from a PDF with each page marked as [Page N], followed by a QUESTION. " +
-    "Answer only from the contract text. If the answer is not in it, say so. " +
-    "Reply with ONLY a JSON object, with no markdown and no code fences, of the form " +
-    "{\"response\": string, \"citation\": string[], \"reasoning\": string}. " +
-    "Each citation must look like \"Page N: <short exact quote from that page>\". " +
-    "Use an empty citation array if there is no contract text or nothing to cite.";
-
-  function loadPdfJs() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-    if (!pdfJsPromise) {
-      pdfJsPromise = new Promise(function (resolve, reject) {
-        var s = document.createElement("script");
-        s.src = PDFJS_BASE + "pdf.min.js";
-        s.onload = function () {
-          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.js";
-          resolve(window.pdfjsLib);
-        };
-        s.onerror = function () { pdfJsPromise = null; reject(new Error("Couldn’t load the PDF reader.")); };
-        document.head.appendChild(s);
-      });
-    }
-    return pdfJsPromise;
-  }
-
-  async function extractPdfText(file) {
-    var lib = await loadPdfJs();
-    var pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
-    var parts = [], body = 0;
-    for (var n = 1; n <= pdf.numPages; n++) {
-      var page = await pdf.getPage(n);
-      var tc = await page.getTextContent();
-      var t = tc.items.map(function (it) { return it.str + (it.hasEOL ? "\n" : " "); }).join("")
-        .replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
-      body += t.length;
-      parts.push("[Page " + n + "]\n" + t);
-    }
-    var text = parts.join("\n\n");
-    return { text: text, pages: pdf.numPages, chars: text.length, hasText: body > 0 };
-  }
-
-  // Extract once per file; a failed extraction is not cached, so Retry tries again.
-  function getPdfText(file) {
-    if (pdfTextCache && pdfTextCache.file === file) return pdfTextCache.promise;
-    var promise = extractPdfText(file);
-    pdfTextCache = { file: file, promise: promise };
-    promise.catch(function () { if (pdfTextCache && pdfTextCache.promise === promise) pdfTextCache = null; });
-    return promise;
-  }
-
-  function foundryError(message, status) {
-    var e = new Error(message);
-    e.status = status;
-    return e;
-  }
-
-  // Accept clean JSON, JSON inside ``` fences, or JSON embedded in prose; otherwise plain text.
-  function parseFoundryAnswer(text) {
-    var candidates = [text.trim()];
-    var fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    if (fence) candidates.push(fence[1].trim());
-    var a = text.indexOf("{"), b = text.lastIndexOf("}");
-    if (a !== -1 && b > a) candidates.push(text.slice(a, b + 1));
-    for (var i = 0; i < candidates.length; i++) {
-      try {
-        var obj = JSON.parse(candidates[i]);
-        if (obj && typeof obj === "object" && !Array.isArray(obj) && typeof obj.response === "string") {
-          return {
-            response: obj.response,
-            citation: Array.isArray(obj.citation)
-              ? obj.citation.filter(function (c) { return typeof c === "string" && c; }) : [],
-            reasoning: typeof obj.reasoning === "string" ? obj.reasoning : ""
-          };
-        }
-      } catch (e) { /* try the next candidate */ }
-    }
-    return { response: text.trim(), citation: [], reasoning: "" };
-  }
-
-  async function askFoundry(question, file) {
-    var contract = null;
-    if (file) {
-      try { contract = await getPdfText(file); }
-      catch (err) {
-        throw foundryError("Couldn’t read the text of the contract PDF" +
-          (err && err.message ? " (" + err.message + ")" : "") + ".", null);
-      }
-      if (!contract.hasText) contract = null; // e.g. a scanned PDF with no text layer
-    }
-    var userInput = contract ? "CONTRACT TEXT:\n" + contract.text + "\n\nQUESTION: " + question : question;
-
-    var url = String(FCFG.AZURE_OPENAI_ENDPOINT).replace(/\/+$/, "") + "/responses";
-    var started = performance.now();
-    var res;
-    try {
-      res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "api-key": FCFG.AZURE_API_KEY },
-        body: JSON.stringify({ model: FCFG.AZURE_MODEL, instructions: FOUNDRY_INSTRUCTIONS, input: userInput })
-      });
-    } catch (err) {
-      throw foundryError("Couldn’t reach the Foundry agent. No response was received (network error).", null);
-    }
-    var latency = Math.round(performance.now() - started);
-    if (!res.ok) {
-      throw foundryError("Couldn’t reach the Foundry agent. Foundry returned HTTP " + res.status + ".", res.status);
-    }
-    var json;
-    try { json = await res.json(); }
-    catch (err) { throw foundryError("Couldn’t reach the Foundry agent. Foundry returned HTTP " + res.status + " with an unreadable body.", res.status); }
-
-    var text = "";
-    (Array.isArray(json.output) ? json.output : []).forEach(function (item) {
-      if (item && item.type === "message" && Array.isArray(item.content)) {
-        item.content.forEach(function (c) { if (c && typeof c.text === "string") text += c.text; });
-      }
-    });
-    if (!text.trim()) {
-      throw foundryError("Couldn’t reach the Foundry agent. Foundry returned HTTP " + res.status + " but no answer text.", res.status);
-    }
-
-    var data = parseFoundryAnswer(text);
-    var u = json.usage || {};
-    data.trace = {
-      model: json.model || FCFG.AZURE_MODEL,
-      status: res.status,
-      latency: latency,
-      contract: contract ? "Contract text: " + contract.pages + (contract.pages === 1 ? " page, " : " pages, ") + contract.chars + " chars"
-        : (file ? "none sent (no extractable text in the PDF)" : "none sent"),
-      tokens: u.total_tokens != null
-        ? (u.input_tokens + " in + " + u.output_tokens + " out = " + u.total_tokens) : "n/a",
-      responseId: json.id || "n/a",
-      requestId: res.headers.get("x-request-id") || res.headers.get("apim-request-id") ||
-        res.headers.get("x-ms-request-id") || "n/a"
-    };
-    return data;
-  }
-
-  function traceBox(t) {
-    var det = document.createElement("details");
-    det.className = "trace-box";
-    var sum = document.createElement("summary");
-    sum.textContent = "Trace";
-    det.appendChild(sum);
-    var dl = document.createElement("dl");
-    dl.className = "trace-list";
-    [["Model", t.model], ["HTTP status", String(t.status)], ["Latency", t.latency + " ms"],
-     ["Contract", t.contract], ["Tokens", t.tokens], ["Response ID", t.responseId],
-     ["Request ID", t.requestId]].forEach(function (r) {
-      var dt = document.createElement("dt"); dt.textContent = r[0];
-      var dd = document.createElement("dd"); dd.textContent = r[1];
-      dl.appendChild(dt); dl.appendChild(dd);
-    });
-    det.appendChild(dl);
-    return det;
-  }
-
-  // Foundry failure: say what happened, save nothing, and offer Retry with the same agent + question.
-  function addFoundryError(err, text, contract, file) {
-    var el = addMessage((err && err.message) || "Couldn’t reach the Foundry agent.", "bot error");
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn btn-secondary retry-btn";
-    btn.textContent = "Retry";
-    btn.addEventListener("click", function () {
-      if (busy) return;
-      el.remove();
-      runAsk(text, "foundry", contract, file);
-    });
-    el.appendChild(document.createElement("br"));
-    el.appendChild(btn);
-  }
-
-  syncUI();
+  });
 
   /* ---------- Small screens: Document / Assistant switcher ---------- */
   function setView(view) {
